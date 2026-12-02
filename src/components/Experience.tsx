@@ -8,7 +8,7 @@ import solinkLogo from '../assets/logos/solink.png';
 import deltyLogo from '../assets/logos/delty.png';
 import etherLogo from '../assets/logos/ether.svg';
 
-const experiences = [
+export const experiences = [
   {
     company: 'shopify',
     role: 'software engineer intern',

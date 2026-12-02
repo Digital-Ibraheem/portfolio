@@ -39,6 +39,32 @@ export const Starfield: React.FC = () => {
     let stars: Star[] = [];
     let animId: number;
 
+    // FX driven by the terminal via window 'starfield' CustomEvents.
+    type Ring = { x: number; y: number; r: number; strength: number; speed: number };
+    let rings: Ring[] = [];
+    let warpStart = -1;
+    const WARP_MS = 2400;
+    let fallStart = -1;
+    const FALL_MS = 2200;
+
+    const onFx = (e: Event) => {
+      if (reducedMotion) return;
+      const { type, x, y } = (e as CustomEvent<{ type: string; x?: number; y?: number }>).detail || {};
+      if (type === 'pulse') {
+        if (rings.length > 8) rings.shift();
+        rings.push({ x: x ?? width / 2, y: y ?? height / 2, r: 0, strength: 0.55, speed: 7 });
+      } else if (type === 'burst') {
+        rings.push({ x: x ?? width / 2, y: y ?? height / 2, r: 0, strength: 1, speed: 11 });
+        rings.push({ x: x ?? width / 2, y: y ?? height / 2, r: -120, strength: 0.8, speed: 11 });
+      } else if (type === 'warp') {
+        warpStart = performance.now();
+      } else if (type === 'fall') {
+        fallStart = performance.now();
+        stars.forEach(s => { s.vy = -Math.random() * 2; });
+      }
+    };
+    window.addEventListener('starfield', onFx);
+
     const STAR_COUNT  = isMobile ? 150 : 600;
     const INFLUENCE_R = 160;
     const SPRING      = 0.012;
@@ -80,6 +106,28 @@ export const Starfield: React.FC = () => {
       }
 
       ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#ffffff';
+
+      const now = performance.now();
+      rings.forEach(r => { r.r += r.speed; });
+      rings = rings.filter(r => r.r < Math.max(width, height));
+
+      let warp = 0;
+      if (warpStart >= 0) {
+        const t = (now - warpStart) / WARP_MS;
+        if (t >= 1) warpStart = -1;
+        else warp = Math.pow(Math.sin(Math.PI * t), 2);
+      }
+      let falling = false;
+      if (fallStart >= 0) {
+        if (now - fallStart > FALL_MS) {
+          fallStart = -1;
+          // Stars drift back in from above.
+          stars.forEach(s => { s.y = -Math.random() * height * 0.6; s.x = s.homeX; s.vx = 0; s.vy = 0; });
+        } else falling = true;
+      }
+      const cx = width / 2;
+      const cy = height / 2;
 
       stars.forEach(star => {
         if (reducedMotion) {
@@ -95,7 +143,24 @@ export const Starfield: React.FC = () => {
         const dyCursor = star.y - mouse.y;
         const distCursor = Math.sqrt(dxCursor * dxCursor + dyCursor * dyCursor);
 
-        const excitement = Math.max(0, 1 - distCursor / INFLUENCE_R);
+        let excitement = Math.max(0, 1 - distCursor / INFLUENCE_R);
+        for (const ring of rings) {
+          if (ring.r <= 0) continue;
+          const d = Math.hypot(star.x - ring.x, star.y - ring.y);
+          const fade = 1 - ring.r / Math.max(width, height);
+          excitement = Math.max(excitement, Math.max(0, 1 - Math.abs(d - ring.r) / 46) * ring.strength * fade);
+        }
+
+        if (falling) {
+          star.vy += 0.25 + star.size * 0.12;
+          star.x += star.vx;
+          star.y += star.vy;
+          ctx.globalAlpha = star.baseOpacity * 0.8;
+          ctx.beginPath();
+          ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+          ctx.fill();
+          return;
+        }
 
         star.driftAngle += star.driftSpeed * (1 + excitement * 6);
         star.twinklePhase += star.twinkleSpeed * (1 + excitement * 3);
@@ -104,8 +169,16 @@ export const Starfield: React.FC = () => {
         const driftX = star.homeX + Math.cos(star.driftAngle) * effectiveRadius;
         const driftY = star.homeY + Math.sin(star.driftAngle) * effectiveRadius;
 
-        const fx = (driftX - star.x) * SPRING;
-        const fy = (driftY - star.y) * SPRING;
+        let fx = (driftX - star.x) * SPRING;
+        let fy = (driftY - star.y) * SPRING;
+        let dirX = 0, dirY = 0;
+        if (warp > 0) {
+          const dx = star.x - cx, dy = star.y - cy;
+          const len = Math.hypot(dx, dy) || 1;
+          dirX = dx / len; dirY = dy / len;
+          fx += dirX * warp * 2.2 * (0.4 + len / Math.max(width, height));
+          fy += dirY * warp * 2.2 * (0.4 + len / Math.max(width, height));
+        }
 
         star.vx = (star.vx + fx) * DAMPING;
         star.vy = (star.vy + fy) * DAMPING;
@@ -116,6 +189,17 @@ export const Starfield: React.FC = () => {
 
         const twinkle = 0.4 + 0.6 * Math.sin(star.twinklePhase);
         const opacity = (0.30 + excitement * 0.65) * star.baseOpacity * twinkle;
+
+        if (warp > 0.05) {
+          const speed = Math.hypot(star.vx, star.vy);
+          ctx.globalAlpha = Math.min(1, opacity + warp * 0.6);
+          ctx.lineWidth = renderSize;
+          ctx.beginPath();
+          ctx.moveTo(star.x, star.y);
+          ctx.lineTo(star.x - dirX * speed * 6, star.y - dirY * speed * 6);
+          ctx.stroke();
+          return;
+        }
 
         ctx.globalAlpha = opacity;
         ctx.beginPath();
@@ -184,6 +268,7 @@ export const Starfield: React.FC = () => {
       cancelAnimationFrame(animId);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('starfield', onFx);
       window.removeEventListener('deviceorientation', handleOrientation);
     };
   }, []);

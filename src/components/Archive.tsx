@@ -16,7 +16,7 @@ import modcentralImg from '../assets/projects/modcentral.png';
 import sevenDegreesImg from '../assets/projects/7degrees.png';
 import movieImg from '../assets/projects/movierecommender.png';
 
-const projects = [
+export const projects = [
   {
     id: 'modcentral',
     title: 'modcentral',

@@ -155,3 +155,8 @@ export function trackPageView(path: string) {
     from_internmatch: getSource().internmatch ? 'yes' : 'no',
   });
 }
+
+export function trackEvent(name: string, params: Record<string, string | number> = {}) {
+  if (!analyticsEnabled) return;
+  window.gtag('event', name, params);
+}
